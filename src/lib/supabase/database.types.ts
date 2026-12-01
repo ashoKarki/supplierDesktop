@@ -15,6 +15,26 @@ type CompanyTrial = {
   ends_at: string;
 };
 
+type CompanyBilling = {
+  company_id: string;
+  plan: string;
+  status: string;
+  stripe_customer_id: string | null;
+  stripe_subscription_id: string | null;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+  past_due_since: string | null;
+  grace_until: string | null;
+  suspended_at: string | null;
+  delete_after: string | null;
+  checkout_plan: string | null;
+  checkout_expires_at: string | null;
+  checkout_idempotency_key: string | null;
+  checkout_trial_end: string | null;
+  last_stripe_event_created: number | null;
+  updated_at: string;
+};
+
 type Profile = {
   user_id: string;
   name: string;
@@ -25,6 +45,20 @@ type CompanyMembership = {
   user_id: string;
   role: string;
   created_at: string;
+};
+
+type CompanyInvitation = {
+  id: string;
+  company_id: string;
+  email: string;
+  role: string;
+  token_hash: string;
+  invited_by: string;
+  accepted_by: string | null;
+  created_at: string;
+  expires_at: string;
+  accepted_at: string | null;
+  revoked_at: string | null;
 };
 
 type OwnerEnrollment = {
@@ -162,6 +196,20 @@ export type Database = {
           referencedColumns: ["id"];
         }];
       };
+      company_billing: {
+        Row: CompanyBilling;
+        ComputedFields: never;
+        Insert: Pick<CompanyBilling, "company_id" | "plan" | "status"> &
+          Partial<Omit<CompanyBilling, "company_id" | "plan" | "status">>;
+        Update: Partial<CompanyBilling>;
+        Relationships: [{
+          foreignKeyName: "company_billing_company_id_fkey";
+          columns: ["company_id"];
+          isOneToOne: true;
+          referencedRelation: "companies";
+          referencedColumns: ["id"];
+        }];
+      };
       companies: {
         Row: Company;
         ComputedFields: never;
@@ -183,6 +231,20 @@ export type Database = {
         Update: Partial<CompanyMembership>;
         Relationships: [{
           foreignKeyName: "company_memberships_company_id_fkey";
+          columns: ["company_id"];
+          isOneToOne: false;
+          referencedRelation: "companies";
+          referencedColumns: ["id"];
+        }];
+      };
+      company_invitations: {
+        Row: CompanyInvitation;
+        ComputedFields: never;
+        Insert: Omit<CompanyInvitation, "id" | "created_at" | "expires_at" | "accepted_at" | "revoked_at"> &
+          Partial<Pick<CompanyInvitation, "id" | "created_at" | "expires_at" | "accepted_at" | "revoked_at">>;
+        Update: Partial<CompanyInvitation>;
+        Relationships: [{
+          foreignKeyName: "company_invitations_company_id_fkey";
           columns: ["company_id"];
           isOneToOne: false;
           referencedRelation: "companies";
@@ -332,8 +394,22 @@ export type Database = {
     };
     Views: Record<never, never>;
     Functions: {
+      workspace_document_page: {
+        Args: {
+          target_company: string;
+          page_size: number;
+          page_offset: number;
+          requested_status?: string;
+          search_query?: string;
+        };
+        Returns: Json;
+      };
       workspace_document_snapshot: {
         Args: { target_company: string };
+        Returns: Json;
+      };
+      workspace_expiry_page: {
+        Args: { target_company: string; expiry_window: string; page_size: number; page_offset: number };
         Returns: Json;
       };
       workspace_report_page: {
@@ -400,6 +476,30 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: string;
       };
+      create_company_invitation: {
+        Args: { target_company: string; invite_email: string; invite_role: string; invite_token_hash: string };
+        Returns: { invitation_id: string; invitation_expires_at: string }[];
+      };
+      list_company_invitations: {
+        Args: { target_company: string };
+        Returns: { id: string; email: string; role: string; created_at: string; expires_at: string }[];
+      };
+      list_company_members: {
+        Args: { target_company: string };
+        Returns: { name: string; role: string; joined_at: string }[];
+      };
+      preview_company_invitation: {
+        Args: { invite_token_hash: string };
+        Returns: { company_name: string; invite_email: string; invite_role: string; invitation_expires_at: string }[];
+      };
+      accept_company_invitation: {
+        Args: { invite_token_hash: string };
+        Returns: string;
+      };
+      revoke_company_invitation: {
+        Args: { target_company: string; target_invitation: string };
+        Returns: boolean;
+      };
       record_document_upload: {
         Args: {
           target_company: string;
@@ -451,6 +551,70 @@ export type Database = {
       };
       has_company_role: {
         Args: { target_company: string; allowed_roles: string[] };
+        Returns: boolean;
+      };
+      has_company_membership_role: {
+        Args: { target_company: string; allowed_roles: string[] };
+        Returns: boolean;
+      };
+      company_workspace_active: {
+        Args: { target_company: string };
+        Returns: boolean;
+      };
+      company_plan_limits: {
+        Args: { target_plan: string };
+        Returns: { supplier_limit: number; member_limit: number; storage_limit_bytes: number }[];
+      };
+      company_plan_usage: {
+        Args: { target_company: string };
+        Returns: {
+          plan: string;
+          status: string;
+          supplier_limit: number;
+          member_limit: number;
+          storage_limit_bytes: number;
+          supplier_count: number;
+          member_count: number;
+          storage_used_bytes: number;
+          trial_ends_at: string | null;
+          current_period_end: string | null;
+          cancel_at_period_end: boolean;
+          grace_until: string | null;
+        }[];
+      };
+      claim_company_checkout: {
+        Args: { target_company: string; target_plan: string; expires_at: string; idempotency_key: string };
+        Returns: string;
+      };
+      release_company_checkout: {
+        Args: { target_company: string; target_key: string };
+        Returns: undefined;
+      };
+      apply_company_subscription_event: {
+        Args: {
+          event_id: string;
+          event_type: string;
+          event_created: number;
+          target_company: string;
+          target_plan: string;
+          subscription_id: string;
+          customer_id: string;
+          subscription_status: string;
+          period_end: string;
+          cancel_at_period_end: boolean;
+        };
+        Returns: string;
+      };
+      process_company_lifecycle: {
+        Args: Record<PropertyKey, never>;
+        Returns: number;
+      };
+      claim_due_company_deletions: {
+        Args: { batch_size?: number };
+        Returns: { company_id: string; lease_token: string; object_paths: string[] }[];
+      };
+      complete_company_deletion: {
+        Args: { target_company: string; target_lease: string };
         Returns: boolean;
       };
     };

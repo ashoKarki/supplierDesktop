@@ -19,6 +19,8 @@ export const portalMessages = {
       state: "This document is no longer accepting submissions, or this link has expired.",
       scanner: "Uploads are unavailable because a scanner is not configured.",
       storage: "Document storage is unavailable or the upload could not be completed.",
+      limit: "The company has reached its document storage limit. Contact the company.",
+      suspended: "Uploads are temporarily unavailable. Contact the company.",
       other: "The upload could not be completed.",
     },
     status: {
@@ -51,6 +53,8 @@ export const portalMessages = {
       state: "Für dieses Dokument sind keine Einreichungen mehr möglich oder der Link ist abgelaufen.",
       scanner: "Uploads sind nicht verfügbar, da kein Scanner konfiguriert ist.",
       storage: "Der Dokumentspeicher ist nicht verfügbar oder der Upload konnte nicht abgeschlossen werden.",
+      limit: "Das Unternehmen hat sein Speicherlimit erreicht. Bitte kontaktieren Sie das Unternehmen.",
+      suspended: "Uploads sind vorübergehend nicht verfügbar. Bitte kontaktieren Sie das Unternehmen.",
       other: "Der Upload konnte nicht abgeschlossen werden.",
     },
     status: {

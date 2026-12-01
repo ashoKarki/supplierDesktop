@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 
 const mocks = vi.hoisted(() => ({
   exchange: vi.fn(),
+  getUser: vi.fn(),
   rpc: vi.fn(),
 }));
 
@@ -15,7 +16,7 @@ vi.mock("@/lib/env", () => ({
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: () => ({
-    auth: { exchangeCodeForSession: mocks.exchange },
+    auth: { exchangeCodeForSession: mocks.exchange, getUser: mocks.getUser },
     rpc: mocks.rpc,
   }),
 }));
@@ -25,6 +26,7 @@ import { GET } from "../../src/app/auth/callback/route";
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.exchange.mockResolvedValue({ error: null });
+  mocks.getUser.mockResolvedValue({ data: { user: { user_metadata: { enrollment_type: "owner" } } }, error: null });
   mocks.rpc.mockResolvedValue({ error: null });
 });
 
@@ -53,6 +55,27 @@ describe("email verification callback", () => {
     const response = await GET(new NextRequest("https://supplierdesk.example/auth/callback?code=valid"));
     expect(mocks.exchange).toHaveBeenCalledWith("valid");
     expect(mocks.rpc).toHaveBeenCalledWith("create_owner_workspace");
+    expect(response.headers.get("location")).toBe("https://supplierdesk.example/workspace");
+  });
+
+  it("does not create a second company for a verified employee", async () => {
+    mocks.getUser.mockResolvedValue({
+      data: { user: { user_metadata: { enrollment_type: "employee" } } },
+      error: null,
+    });
+    const response = await GET(new NextRequest(
+      "https://supplierdesk.example/auth/callback?code=valid&next=%2Finvitations%2Faccept%3Ftoken%3D" + "a".repeat(64),
+    ));
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(response.headers.get("location")).toBe(
+      `https://supplierdesk.example/invitations/accept?token=${"a".repeat(64)}`,
+    );
+  });
+
+  it("rejects unsafe post-verification redirects", async () => {
+    const response = await GET(new NextRequest(
+      "https://supplierdesk.example/auth/callback?code=valid&next=https%3A%2F%2Fevil.example",
+    ));
     expect(response.headers.get("location")).toBe("https://supplierdesk.example/workspace");
   });
 });

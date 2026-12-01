@@ -36,7 +36,7 @@ denial, supplier submission, and link revocation. Its temporary records and
 objects were removed afterward.
 
 With Docker running, start the local stack using `npx supabase start`, then run
-`npm run test:rls` and `npm run test:integration`. The 152 pgTAP checks pass on
+`npm run test:rls` and `npm run test:integration`. The 223 pgTAP checks pass on
 the local Supabase stack and cover a subset of tenant isolation, role
 restrictions, storage, versions, reviews, and supplier-link expiry and
 revocation. The API integration tests create disposable local users, companies,
@@ -50,6 +50,10 @@ archived suppliers, tenant moves, independent workspaces, concurrent writes at
 both limits, and continued access after trial expiry. Supplier portal tests
 exercise localized email with a fake provider, failure compensation, scoped
 notifications, and concurrent token throttling. No real email is sent in tests.
+Billing tests cover tier limits, company-only usage access, checkout claims,
+webhook deduplication and ordering, payment grace, suspension, retention and
+the storage-before-database deletion sequence. Unit route tests cover Stripe
+signature handling and lifecycle worker failure behavior.
 Unit tests also cover supplier-link lookup failures and rate limiting, upload
 validation and storage cleanup, document download authorization, workspace
 and request actions, page permissions, deadlines, dashboard aggregation,
@@ -61,9 +65,10 @@ do not replace, the database isolation tests.
 Install Chromium once with `npx playwright install chromium`, then run
 `npm run test:e2e` against the local stack. The browser tests use disposable
 data and a separate app server on port 3100. They cover mobile English/German
-uploads, rejection and resubmission, review, safe invalid-link pages and axe
-checks for serious or critical portal violations. They also check report and
-CSV and PDF access across separate companies. Failed-test traces can contain
+uploads, rejection and resubmission, review, safe invalid-link pages, employee
+invitation acceptance and its security headers, and axe checks for serious or
+critical portal violations. They also check report and CSV/PDF access across
+separate companies. Failed-test traces can contain
 disposable bearer links; do not use this suite with real customer data. The
 app's local no-op scanner does not protect uploads from malware.
 
@@ -72,15 +77,13 @@ application source; `npm run test:all` runs the local pipeline. Coverage gates
 require 80% overall and 90% in each of `src/domain/**` and
 `src/lib/security/**` for lines, statements, functions, and branches. The
 global threshold includes the domain and security files. Browser execution is
-not included. The last fully verified run before the reminder and report
-pagination changes measured 88.38% lines, 86.48% statements, 84.94% functions,
-and 83.46% branches, with 152 pgTAP assertions and 297 unit/integration tests.
-After the reminder and report-pagination changes, all 291 unit tests, lint,
-type-checking and the production build pass. Unit-only coverage is 88.28%
-lines, 86.50% statements, 85.50% functions, and 82.02% branches. The database,
-browser, and full unit/integration coverage suites could not be rerun because
-the local Docker daemon was unavailable. The updated CI workflow has not yet
-been verified on GitHub.
+not included. The full local Phase 5 pipeline passed before billing and lifecycle work was
+added; that run included 186 pgTAP assertions, six end-to-end tests, and 329
+unit/integration tests, with 88.29% line coverage. The current billing changes
+have since raised the SQL suite to 223 assertions and passed focused billing
+route tests, lint, type-checking, and production build. Rerun `npm run test:all`
+on the final release candidate. The GitHub CI workflow and production-provider
+configuration still require verification.
 
 Do not treat the current SQL, policies, or registration flow as production-ready
 until the database tests and full security and end-to-end suites have passed.

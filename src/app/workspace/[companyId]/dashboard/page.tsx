@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { z } from "zod";
 import { WorkspaceShell } from "@/components/workspace-shell";
-import { buildDashboard } from "@/domain/dashboard";
+import { buildDashboard, currentDocuments } from "@/domain/dashboard";
+import { buildReports } from "@/domain/reports";
 import { can } from "@/lib/security/permissions";
 import { requireUser } from "@/lib/supabase/require-user";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -11,6 +12,25 @@ import { supplierRepository } from "@/lib/supabase/suppliers";
 import { loadWorkspaceDocuments } from "@/lib/supabase/workspace-documents";
 
 const companySchema = z.object({ id: z.string().uuid(), name: z.string(), time_zone: z.string().min(1) });
+
+function Distribution({ title, description, rows }: {
+  title: string;
+  description: string;
+  rows: { label: string; value: number; color: string }[];
+}) {
+  const total = rows.reduce((sum, row) => sum + row.value, 0);
+  return <section className="directory-card requirement-create dashboard-chart">
+    <h2>{title}</h2><p>{description}</p>
+    {total === 0 ? <p className="dashboard-empty">No data to display.</p> : <ul>
+      {rows.map((row) => <li key={row.label}>
+        <div className="dashboard-chart-label"><span>{row.label}</span><strong>{row.value}</strong></div>
+        <div className="dashboard-chart-track" aria-hidden="true">
+          <div className={`dashboard-chart-bar ${row.color}`} style={{ width: `${row.value / total * 100}%` }} />
+        </div>
+      </li>)}
+    </ul>}
+  </section>;
+}
 
 export default async function Dashboard({ params }: { params: Promise<{ companyId: string }> }) {
   await connection();
@@ -30,7 +50,23 @@ export default async function Dashboard({ params }: { params: Promise<{ companyI
   if (!companyData) notFound();
   const company = companySchema.parse(companyData);
   const documents = await loadWorkspaceDocuments(client, company.id);
-  const dashboard = buildDashboard({ ...documents, now: new Date(), timeZone: company.time_zone });
+  const now = new Date();
+  const dashboard = buildDashboard({ ...documents, now, timeZone: company.time_zone });
+  const compliance = buildReports(documents, now, company.time_zone).compliance;
+  const complianceRows = [
+    { label: "Compliant", color: "chart-green" },
+    { label: "Partially compliant", color: "chart-blue" },
+    { label: "Non-compliant", color: "chart-red" },
+    { label: "Not assessed", color: "chart-gray" },
+  ].map((row) => ({ ...row, value: compliance.filter((supplier) => supplier.status === row.label).length }));
+  const currentCount = currentDocuments(documents).length;
+  const documentRows = [
+    { label: "Approved and valid", value: currentCount - dashboard.missing - dashboard.pending - dashboard.rejected - dashboard.expired, color: "chart-green" },
+    { label: "Pending review", value: dashboard.pending, color: "chart-blue" },
+    { label: "Missing", value: dashboard.missing, color: "chart-orange" },
+    { label: "Rejected", value: dashboard.rejected, color: "chart-red" },
+    { label: "Expired", value: dashboard.expired, color: "chart-gray" },
+  ];
   const metrics = [
     { label: "Total suppliers", value: dashboard.totalSuppliers },
     { label: "Active suppliers", value: dashboard.activeSuppliers },
@@ -63,6 +99,22 @@ export default async function Dashboard({ params }: { params: Promise<{ companyI
           <div><span>{metric.label}</span><strong>{metric.value}</strong></div>
         </div>)}
       </div>
+      <div className="dashboard-charts">
+        <Distribution title="Supplier compliance" description="Active suppliers by current compliance status." rows={complianceRows} />
+        <Distribution title="Document status" description="Current requested documents across active suppliers." rows={documentRows} />
+      </div>
+      <section className="directory-card requirement-create" aria-labelledby="action-centre-title">
+        <div className="directory-heading">
+          <div><h2 id="action-centre-title">Action centre</h2><p>Current items that may need your attention.</p></div>
+        </div>
+        <ul className="dashboard-expiry-list">
+          <li><span>Documents awaiting review</span><span>{dashboard.pending} · <Link href={`/workspace/${company.id}/requests`}>View requests</Link></span></li>
+          <li><span>Overdue requests</span><span>{dashboard.overdueRequests} · <Link href={`/workspace/${company.id}/requests`}>View requests</Link></span></li>
+          <li><span>Missing documents</span><span>{dashboard.missing} · <Link href={`/workspace/${company.id}/documents`}>View documents</Link></span></li>
+          <li><span>Documents expiring within 30 days</span><span>{dashboard.expiryCounts.within30} · <Link href={`/workspace/${company.id}/expiry`}>View expiry</Link></span></li>
+          <li><span>Rejected submissions</span><span>{dashboard.rejected} · <Link href={`/workspace/${company.id}/requests`}>View requests</Link></span></li>
+        </ul>
+      </section>
       <section className="directory-card requirement-create" aria-labelledby="upcoming-expiry-title">
         <div className="directory-heading">
           <div><h2 id="upcoming-expiry-title">Upcoming document expiry</h2><p>Approved documents expiring within 90 days.</p></div>

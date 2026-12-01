@@ -16,19 +16,19 @@ const item = (status: Item["status"], expires_on: string | null = null) => ({ st
 
 describe("reports", () => {
   it.each([
-    [[item("rejected"), item("expired")], "Action required"],
-    [[item("expired"), item("requested")], "Expired"],
-    [[item("requested"), item("submitted")], "Incomplete"],
-    [[item("submitted"), item("approved", "2026-01-08")], "Pending review"],
-    [[item("under_review")], "Pending review"],
-    [[item("approved", "2026-01-08")], "Expiring"],
-    [[item("approved", "2026-01-01")], "Expiring"],
-    [[item("approved", "2025-12-31")], "Expired"],
-    [[item("approved", "2026-04-02")], "Complete"],
-    [[item("approved")], "Complete"],
+    [[item("rejected"), item("expired")], "Non-compliant"],
+    [[item("expired"), item("requested")], "Non-compliant"],
+    [[item("requested"), item("submitted")], "Non-compliant"],
+    [[item("submitted"), item("approved", "2026-01-08")], "Partially compliant"],
+    [[item("under_review")], "Partially compliant"],
+    [[item("approved", "2026-01-08")], "Compliant"],
+    [[item("approved", "2026-01-01")], "Compliant"],
+    [[item("approved", "2025-12-31")], "Non-compliant"],
+    [[item("approved", "2026-04-02")], "Compliant"],
+    [[item("approved")], "Compliant"],
     [[item("cancelled")], "Not assessed"],
     [[], "Not assessed"],
-  ] as const)("calculates priority for %j", (items, expected) => {
+  ] as const)("classifies compliance for %j", (items, expected) => {
     const report = buildReports(fixture([...items]), now, "Europe/Vienna");
     expect(report.compliance).toHaveLength(1);
     expect(report.compliance[0]?.status).toBe(expected);
@@ -39,7 +39,7 @@ describe("reports", () => {
       item("requested"), item("rejected"), item("approved", "2026-01-08"),
       item("approved", "2025-12-31"), item("expired"), item("submitted"), item("approved"),
     ]), now, "Europe/Vienna");
-    expect(report.compliance[0]).toMatchObject({ required: 7, approved: 2, missing: 1, expired: 2, status: "Action required" });
+    expect(report.compliance[0]).toMatchObject({ required: 7, approved: 2, missing: 1, expired: 2, status: "Non-compliant" });
     expect(report.outstanding.map((row) => row.status)).toEqual(["Overdue", "Overdue"]);
     expect(report.expiry).toEqual(expect.arrayContaining([
       expect.objectContaining({ date: "2026-01-08", days: 7, status: "Expiring" }),

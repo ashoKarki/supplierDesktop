@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   signUp: vi.fn(),
   signOut: vi.fn(),
   signIn: vi.fn(),
+  getUser: vi.fn(),
   rpc: vi.fn(),
   redirect: vi.fn((path: string): never => { throw new Error(`REDIRECT ${path}`); }),
 }));
@@ -14,7 +15,10 @@ vi.mock("@/lib/env", () => ({
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: () => ({
-    auth: { signUp: mocks.signUp, signOut: mocks.signOut, signInWithPassword: mocks.signIn },
+    auth: {
+      signUp: mocks.signUp, signOut: mocks.signOut, signInWithPassword: mocks.signIn,
+      getUser: mocks.getUser,
+    },
     rpc: mocks.rpc,
   }),
 }));
@@ -39,6 +43,10 @@ beforeEach(() => {
   mocks.signUp.mockResolvedValue({ data: { session: null }, error: null });
   mocks.signOut.mockResolvedValue({ error: null });
   mocks.signIn.mockResolvedValue({ error: null });
+  mocks.getUser.mockResolvedValue({
+    data: { user: { user_metadata: { enrollment_type: "owner" } } },
+    error: null,
+  });
   mocks.rpc.mockResolvedValue({ error: null });
 });
 
@@ -92,6 +100,28 @@ describe("authentication actions", () => {
       .rejects.toThrow("REDIRECT /workspace");
     expect(mocks.signIn).toHaveBeenCalledWith({ email: "owner@example.test", password: "password" });
     expect(mocks.rpc).toHaveBeenCalledWith("create_owner_workspace");
+  });
+
+  it("lets a signed-in employee return to the exact invitation path without owner provisioning", async () => {
+    mocks.getUser.mockResolvedValue({
+      data: { user: { user_metadata: { enrollment_type: "employee" } } },
+      error: null,
+    });
+    const token = "b".repeat(64);
+    await expect(signIn(null, form({
+      email: "employee@example.test",
+      password: "a secure password",
+      next: `/invitations/accept?token=${token}`,
+    }))).rejects.toThrow(`REDIRECT /invitations/accept?token=${token}`);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("does not allow a sign-in redirect outside the invitation route", async () => {
+    await expect(signIn(null, form({
+      email: "owner@example.test",
+      password: "a secure password",
+      next: "https://evil.example",
+    }))).rejects.toThrow("REDIRECT /workspace");
   });
 
   it("redirects only after sign-out succeeds", async () => {

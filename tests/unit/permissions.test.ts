@@ -23,6 +23,7 @@ describe("workspace permissions", () => {
     ["admin", actions],
     ["quality_manager", ["view_workspace", "manage_requirements", "manage_requests", "review_documents", "export_data"]],
     ["procurement_manager", ["view_workspace", "manage_suppliers", "manage_requests", "export_data"]],
+    ["reviewer", ["view_workspace", "review_documents"]],
     ["viewer", ["view_workspace"]],
   ])("restricts all actions for %s", (role, allowed) => {
     expect(actions.filter((action) => can(role, action))).toEqual(allowed);

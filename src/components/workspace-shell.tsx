@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { signOut } from "@/app/workspace/sign-out";
+import { can, type Role } from "@/lib/security/permissions";
 import { Brand } from "./brand";
 import { Icon } from "./icons";
 
@@ -13,8 +14,8 @@ export function WorkspaceShell({
 }: {
   companyName?: string;
   companyId?: string;
-  role?: string;
-  currentSection?: "dashboard" | "suppliers" | "requirements" | "requests" | "reports" | "settings";
+  role?: Role;
+  currentSection?: "dashboard" | "suppliers" | "documents" | "requirements" | "requests" | "compliance" | "expiry" | "reports" | "settings";
   children: ReactNode;
 }) {
   return (
@@ -44,6 +45,11 @@ export function WorkspaceShell({
             </Link>
           )}
           {companyId && (
+            <Link className={`sidebar-link${currentSection === "documents" ? " active" : ""}`} href={`/workspace/${companyId}/documents`} aria-current={currentSection === "documents" ? "page" : undefined}>
+              <Icon name="file" /> <span>Documents</span>
+            </Link>
+          )}
+          {companyId && (
             <Link className={`sidebar-link${currentSection === "requirements" ? " active" : ""}`} href={`/workspace/${companyId}/requirements`} aria-current={currentSection === "requirements" ? "page" : undefined}>
               <Icon name="file" /> <span>Requirements</span>
             </Link>
@@ -51,6 +57,16 @@ export function WorkspaceShell({
           {companyId && (
             <Link className={`sidebar-link${currentSection === "requests" ? " active" : ""}`} href={`/workspace/${companyId}/requests`} aria-current={currentSection === "requests" ? "page" : undefined}>
               <Icon name="file" /> <span>Document requests</span>
+            </Link>
+          )}
+          {companyId && (
+            <Link className={`sidebar-link${currentSection === "compliance" ? " active" : ""}`} href={`/workspace/${companyId}/compliance`} aria-current={currentSection === "compliance" ? "page" : undefined}>
+              <Icon name="check" /> <span>Compliance</span>
+            </Link>
+          )}
+          {companyId && (
+            <Link className={`sidebar-link${currentSection === "expiry" ? " active" : ""}`} href={`/workspace/${companyId}/expiry`} aria-current={currentSection === "expiry" ? "page" : undefined}>
+              <Icon name="warning" /> <span>Expiry tracking</span>
             </Link>
           )}
           {companyId && (
@@ -63,15 +79,15 @@ export function WorkspaceShell({
               <Icon name="building" /> <span>Company profile</span>
             </Link>
           )}
+          {companyId && role && can(role, "view_workspace") && (
+            <Link className="sidebar-link" href={`/workspace/${companyId}/settings#team`}>
+              <Icon name="users" /> <span>Team members</span>
+            </Link>
+          )}
         </nav>
-        <p className="sidebar-label">COMING SOON</p>
-        <div className="sidebar-upcoming" aria-label="Features in development">
-          <span><Icon name="file" /> Documents</span>
-          <span><Icon name="users" /> Team members</span>
-        </div>
         <div className="sidebar-bottom">
-          <span className="sidebar-status"><span /> EARLY DEVELOPMENT</span>
-          <p>Workspace features are still being built.</p>
+          <span className="sidebar-status"><span /> COMPANY WORKSPACE</span>
+          <p>Supplier records, document workflows and compliance in one place.</p>
         </div>
       </aside>
       <div className="app-main">

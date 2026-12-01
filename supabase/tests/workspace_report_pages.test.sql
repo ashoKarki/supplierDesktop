@@ -1,5 +1,5 @@
 begin;
-select plan(8);
+select plan(18);
 
 insert into auth.users (id, aud, role, email, email_confirmed_at, raw_user_meta_data)
 values ('36000000-0000-0000-0000-000000000001', 'authenticated', 'authenticated', 'reports@example.test',
@@ -38,7 +38,7 @@ select set_config('test.compliance_first',
 select is((current_setting('test.compliance_first')::jsonb->>'total')::integer,
   2, 'compliance total excludes archived suppliers');
 select is(current_setting('test.compliance_first')::jsonb->'rows'->0->>'status',
-  'Incomplete', 'compliance uses priority across current obligations');
+  'Non-compliant', 'missing requirements take precedence over valid approvals');
 select is((current_setting('test.compliance_first')::jsonb->'rows'->0->>'required')::integer,
   2, 'compliance aggregates current requirement rows');
 select is(public.workspace_report_page(current_setting('test.report_company')::uuid, 'compliance', 1, 1)
@@ -51,5 +51,41 @@ select throws_ok($$select public.workspace_report_page(current_setting('test.rep
   '22023', null, 'invalid page sizes are rejected');
 select throws_ok($$select public.workspace_report_page('36900000-0000-0000-0000-000000000001', 'compliance', 10, 0)$$,
   '42501', null, 'members cannot read another company report');
+select is((public.workspace_expiry_page(current_setting('test.report_company')::uuid, 'all', 50, 0)->>'total')::integer,
+  1, 'all expiry window contains active approved documents');
+select is((public.workspace_expiry_page(current_setting('test.report_company')::uuid, '30', 50, 0)->>'total')::integer,
+  0, '30-day window excludes expiry after 30 days');
+select is((public.workspace_expiry_page(current_setting('test.report_company')::uuid, '60', 50, 0)->>'total')::integer,
+  1, '60-day window includes expiry within 60 days');
+select throws_ok($$select public.workspace_expiry_page(current_setting('test.report_company')::uuid, '45', 50, 0)$$,
+  '22023', null, 'invalid expiry windows are rejected');
+select throws_ok($$select public.workspace_expiry_page('36900000-0000-0000-0000-000000000001', 'all', 50, 0)$$,
+  '42501', null, 'expiry windows reject cross-company access');
+reset role;
+update public.document_request_items set expires_on = timezone('Europe/Vienna', now())::date + 7
+where request_id = '36300000-0000-0000-0000-000000000002';
+set local role authenticated;
+select is((public.workspace_expiry_page(current_setting('test.report_company')::uuid, '7', 50, 0)->>'total')::integer,
+  1, '7-day window includes the boundary date');
+reset role;
+update public.document_request_items set status = 'submitted'
+where request_id = '36300000-0000-0000-0000-000000000001';
+set local role authenticated;
+select is(public.workspace_report_page(current_setting('test.report_company')::uuid, 'compliance', 1, 0)
+  ->'rows'->0->>'status', 'Partially compliant', 'pending reviews produce partially compliant status');
+reset role;
+update public.document_request_items set status = 'approved'
+where request_id = '36300000-0000-0000-0000-000000000001';
+set local role authenticated;
+select is(public.workspace_report_page(current_setting('test.report_company')::uuid, 'compliance', 1, 0)
+  ->'rows'->0->>'status', 'Compliant', 'valid approvals including expiring documents are compliant');
+reset role;
+update public.document_request_items set expires_on = timezone('Europe/Vienna', now())::date - 1
+where request_id = '36300000-0000-0000-0000-000000000001';
+set local role authenticated;
+select is(public.workspace_report_page(current_setting('test.report_company')::uuid, 'compliance', 1, 0)
+  ->'rows'->0->>'status', 'Non-compliant', 'expired approval is non-compliant');
+select is((public.workspace_expiry_page(current_setting('test.report_company')::uuid, 'expired', 50, 0)->>'total')::integer,
+  1, 'expired window includes expired approvals');
 select * from finish();
 rollback;

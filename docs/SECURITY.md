@@ -1,7 +1,7 @@
 # Security status
 
 This is not a production-ready security design or a fully verified isolation
-boundary. The current migrations and 152 pgTAP checks passed on the local
+boundary. The current migrations and 223 pgTAP checks passed on the local
 Supabase stack; they cover only a subset of the required security cases.
 
 The initial schema separates company-owned suppliers and memberships with
@@ -22,12 +22,29 @@ appropriate auth rate limits, and production email delivery.
 
 Only the Supabase anon/publishable key belongs in application configuration.
 Never put a service-role key in the browser or a `NEXT_PUBLIC_` variable.
-Membership mutations, invitations, cancellation, retention, and company
-deletion are not yet implemented. Database triggers serialize company-level
-supplier and membership capacity checks, including privileged inserts and
-tenant moves. Trial expiry does not restrict access while billing is deferred.
+Employee invitations use seven-day, 256-bit bearer tokens stored only as
+SHA-256 hashes. Only owners and administrators can issue or revoke invitations;
+the database checks that the signed-in, email-verified account matches the
+invited address before inserting a membership. Invitation acceptance is
+idempotent for the same user, and the 10-member cap is checked transactionally
+at acceptance; pending invitations do not reserve seats. Invitation pages use
+no-store, no-referrer and noindex headers. Treat invitation URLs as
+secrets and redact their query tokens from application, proxy, CDN, analytics,
+and error logs. Invitation delivery uses Resend and is not durable; a timeout
+revokes the invitation when possible, but an ambiguous delivery may require an
+administrator to send a new one. Invitation creation has no dedicated
+per-user/per-company send-rate limit, and accepted, revoked or expired records
+have no automated retention cleanup. Existing-member role changes, removal
+and ownership transfer are not yet implemented. Database triggers serialize
+company-level supplier, membership and storage capacity checks, including
+privileged inserts and tenant moves. Billing status
+and trial expiry are enforced by database policies; owners retain a recovery
+path to company-scoped billing after workspace suspension. Stripe webhooks are
+signature-verified and deduplicated in the database.
 The trial record is visible only to the company's owner and administrators;
-clients cannot modify it. Payment processing is not implemented.
+clients cannot modify it. Lifecycle deletion removes private storage objects
+before cascading company records; failed object cleanup leaves the records
+available for retry.
 Tenant isolation, role escalation, and cross-tenant storage and API access
 require comprehensive database, integration, and end-to-end security tests.
 
@@ -57,9 +74,11 @@ database rechecks the link on upload. The URL itself is a secret: protect it in
 transit, share it securely, and configure all application, proxy, CDN,
 analytics, and error logs to redact its path before any deployment. Next.js
 development request logging is disabled for supplier upload paths, but other
-logs can still contain the URL. Supplier page responses use
-no-store and an origin-only referrer policy; these do not prevent browser
-history, screenshots, recipient forwarding, or server logs from exposing links.
+logs can still contain the URL. The end-to-end test checks no-store,
+origin-only referrer, and noindex response headers. Unit tests also verify
+unauthenticated users cannot download private workspace documents. These
+controls do not prevent browser history, screenshots, recipient forwarding,
+or server logs from exposing links.
 The application limits requests to 60 per IP and 30 per token in five minutes,
 using database-backed counters. IP addresses are HMACed with a server-only
 secret; counter cleanup is opportunistic after one hour, not a guaranteed
@@ -72,11 +91,11 @@ after request bodies are parsed and do not replace edge-level abuse protection.
 Provider, CDN, proxy, app and browser logs may still expose bearer links; token
 redaction, abuse monitoring, and a production token-leak review are required.
 
-Owners and authorized staff can request Resend delivery of an invitation with
-server-only credentials. Provider acceptance does not prove delivery. A known
-failure or timeout revokes the token, but a process crash can leave an
-untracked token or an ambiguously delivered message; there is no durable
-outbox or retry mechanism. Invitation sending still needs abuse controls.
+Owners and authorized staff can request Resend delivery of supplier upload
+links with server-only credentials. Provider acceptance does not prove
+delivery. A known failure or timeout revokes the token, but a process crash can
+leave an untracked token or an ambiguously delivered message; there is no
+durable outbox or retry mechanism. Invitation sending still needs abuse controls.
 Supplier submissions create tenant-scoped in-app notifications; email or push
 alerts to manufacturers are not implemented.
 
@@ -102,7 +121,9 @@ the deployed database.
 
 Storage and database writes are not a single transaction. Known failed
 submissions attempt to remove their objects; an ambiguous database outcome is
-logged and leaves the object for reconciliation. Automated reconciliation,
-retention, and coordinated database/object deletion are not implemented.
-Review/expiry processing, full API and browser security tests, and an
+logged and leaves the object for reconciliation. Scheduled company retention
+and coordinated deletion are implemented but depend on an authenticated,
+monitored lifecycle schedule. Automated reconciliation of upload-time orphan
+objects is not implemented.
+Review/expiry processing, broader API and browser security tests, and an
 independent security review are still required before production.

@@ -64,10 +64,16 @@ Supplier detail, document detail, request detail, and company settings are
 nested under their parent sections.
 
 The sidebar uses an icon and label for each destination, an active indicator,
-and a collapse control on desktop. The top bar contains breadcrumbs, the
-workspace selector, notification access, and a profile menu with sign out.
-On mobile, use a labelled menu button opening a full-height navigation drawer;
-focus moves into the drawer and returns to the opener when closed.
+and a collapse control on desktop. The current workspace sidebar links to
+Dashboard, Suppliers, Documents, Requirements, Document requests, Compliance,
+Expiry tracking, Reports, Company profile, and Team members. All workspace
+members can view the roster; Owners and Administrators manage invitations in
+Company profile settings.
+
+The current top bar contains workspace breadcrumbs, role and sign-out controls.
+On mobile, workspace navigation is a horizontally scrollable strip. A global
+workspace selector, notification centre, help menu, collapsible sidebar, and
+mobile navigation drawer remain design targets rather than implemented controls.
 
 Do not present proposed features as working controls before implementation.
 Hide unavailable destinations or clearly label them **Coming soon**, without
@@ -100,7 +106,7 @@ the only indicator of status or action.
 | Deep blue | `#0B3D91` | Links and secondary emphasis |
 | Accent | `#2563EB` | Primary actions and selected navigation |
 | Text | `#172F53` | Headings and primary text |
-| Muted text | `#64748B` | Supporting text on light surfaces |
+| Muted text | `#596A81` | Supporting text on light surfaces |
 | Border | `#DCE5F2` | Dividers, cards, and controls |
 | Success | `#166534` | Approved, completed |
 | Warning | `#92400E` | Due soon, attention needed |
@@ -157,11 +163,11 @@ the reason is not obvious.
 ```
 
 At approximately 1280 px and above, use a persistent 240-260 px sidebar and
-a two-column content grid where useful. At tablet widths, collapse the
-sidebar and stack secondary panels below the main content. At mobile widths,
-use a navigation drawer, single-column cards, wrapped actions, and stacked
-table rows. Breakpoints are layout guidance, not a substitute for testing
-real devices and zoom.
+a two-column content grid where useful. On mobile, use a scrollable navigation
+strip, single-column cards, wrapped actions, and labelled stacked table rows.
+A collapsible tablet sidebar and mobile drawer remain design targets.
+Breakpoints are layout guidance, not a substitute for testing real devices
+and zoom.
 
 ### Supplier mobile
 
@@ -205,7 +211,7 @@ responsive patterns. The actions shown are proposals unless already implemented.
 
 The existing registration flow requires verification before workspace
 creation. Its current cross-device verification limitation remains until
-explicitly addressed; password recovery and team invitations are proposed.
+explicitly addressed; password recovery remains proposed.
 
 ### 5.2 Dashboard
 
@@ -246,10 +252,12 @@ near the heading.
 
 ### 5.4 Documents and requirements
 
-- **Document library:** tabs or filters for all, approved, pending review,
-  rejected, expiring soon, and expired. Rows show name, supplier, category,
-  upload date, issue date, expiry date, review status, and version. Support
-  search, sorting, and pagination. Unknown dates display **Not provided**.
+- **Document library:** the current paginated directory filters by review
+  status and searches supplier, requirement, or filename. Rows show document,
+  supplier, current version, upload date, expiry date, review status, and
+  expiry status. Authorized downloads use a private server route. Date-window
+  filters, sorting, issue dates, and a full review-history detail page remain
+  future work.
 - **Document detail:** header with document name, supplier, status, and
   permitted review action. Below: safe preview area, metadata, versions,
   reviewer comments, and event history. On mobile, stack these sections.
@@ -286,31 +294,35 @@ near the heading.
 
 ### 5.6 Compliance
 
-Show counts of compliant, incomplete, pending review, and action-required
-suppliers, plus expired certificates. The supplier detail explains each
-missing, rejected, expired, or pending requirement and links to the relevant
-document or request. Filters include status, supplier, and requirement.
+The current paginated compliance page uses the latest request per supplier
+requirement, excludes archived suppliers, explains the company-local date
+basis, and provides authorized exports. Suppliers with missing, rejected or
+expired current documents are non-compliant; pending reviews without those
+issues are partially compliant; valid approvals are compliant. Suppliers with
+no current requirements are not assessed. The dashboard displays these
+classifications and current document statuses as distributions. Status,
+supplier and requirement filters and a per-supplier explanation of every
+contributing issue remain future work.
 
-Proposed calculation, subject to product approval: assess each supplier
-against its currently applicable requirements; an approved, non-expired
-document satisfies a requirement. Show the numerator and denominator with any
-percentage. Do not label a supplier with zero applicable requirements as
-100% compliant; show **No requirements assigned**. Define precedence for
-multiple simultaneous issues before implementation, and show all relevant
-reasons rather than concealing them behind one score.
+The current calculation uses requested requirements, rather than a separate
+assignment model with optional requirements. A fuller assignment model and
+per-requirement explanations remain future work; do not present suppliers
+without current requirements as 100% compliant.
 
 ### 5.7 Expiry tracking
 
-Provide a list and calendar view with supplier, document, expiry date, days
-remaining, and review status. Filters cover 90, 60, 30, and 7 days, expired,
-supplier, and document type. An authorized user can start a renewal request.
-Calendar dates use the company time zone; an expiry date remains valid through
-that date, consistent with the existing decision.
+The current paginated expiry page lists approved or expired documents with
+supplier, document, expiry date, days remaining, and status; authorized users
+can continue to document requests to start a renewal. All, expired, and
+7/30/60/90-day windows filter the table and exports. A calendar view,
+supplier, and category filters remain future work. Dates use
+the company time zone, and an expiry date remains valid through that date.
 
-Scheduled 90/60/30/7-day reminders are proposed, not currently implemented.
-Before launch, define delivery channel, recipient, duplicate prevention,
-time-zone scheduling, and how changed expiry dates affect reminders. Clearly
-separate an upcoming reminder from a message actually sent.
+Scheduled 90/60/30/7-day reminders use a durable outbox, deduplication,
+bounded retries, company time zones, and an authenticated worker. Production
+delivery still requires the Resend sender, host/Vault secrets, and Supabase
+Cron schedule. Clearly distinguish a scheduled reminder from a message
+actually delivered.
 
 ### 5.8 Reports and notifications
 
@@ -319,8 +331,8 @@ separate an upcoming reminder from a message actually sent.
   date range, company, filters, calculation explanation, generation time,
   and result count. Provide authorized PDF and CSV export, export progress,
   empty state, and an error/retry state. Exports must use server-authorized,
-  tenant-scoped data and avoid public file URLs. Reporting and exports are
-  proposed, not implemented.
+  tenant-scoped data and avoid public file URLs.   Reports and exports are implemented with server-side tenant scoping,
+  deterministic paging, and row limits.
 - **Notifications:** a list with event, supplier/document context, timestamp,
   read state, and link to the affected item. Filters include unread and event
   type. Supplier submissions currently generate in-app notifications; email,
@@ -328,33 +340,33 @@ separate an upcoming reminder from a message actually sent.
 
 ### 5.9 Team, subscription, and settings
 
-- **Team members:** show name, email, role, status, and last activity.
-  Owners and authorized administrators can invite, change role, or deactivate
-  where permitted. Explain invitation expiry, pending state, and the
-  company-level 10-member limit including owners. Confirm role changes and
-  deactivation; preserve audit history. Pending-invitation seat reservation
-  remains a product decision.
+- **Team members:** all members can see names, roles, and join dates. Owners
+  and Administrators can invite colleagues and revoke pending invitations.
+  The plan's member limit includes owners; pending invitations do not reserve
+  seats, and the limit is checked on acceptance. Role changes, deactivation,
+  email visibility for existing members, and last activity remain design targets.
 - **Roles and permissions:** show an understandable permissions matrix and
   prevent self-lockout and unauthorized escalation in the implementation.
   Current roles are Owner, Administrator, Quality Manager, Procurement
-  Manager, and Viewer. Owners and administrators manage company, invitations,
+  Manager, Reviewer, and Viewer. Owners and administrators manage company, invitations,
   and billing; Quality Managers manage requirements and reviews; Procurement
-  Managers manage suppliers and requests; Viewers have read-only access.
+  Managers manage suppliers and requests; Reviewers can view the workspace and
+  review documents, while Viewers have read-only access.
   Quality and Procurement Managers can export where the existing permission
   model permits it. The server and database must enforce permissions.
-- **Subscription and billing:** display plan, trial end, usage and limits,
-  storage usage if available, billing history, payment method, upgrade,
-  downgrade, and cancellation only when those features exist. Current
-  decisions are a 30-day trial, planned EUR 30/company/month, 100 suppliers
-  including archived, and 10 members including owners. Billing is deferred;
-  trial expiry currently does not restrict access. Never show a successful
-  payment or live billing controls before a payment provider is integrated.
-  Future cancellation should explain suspension, reactivation, and the
-  proposed six-month deletion policy; these are not yet implemented.
-- **Settings:** company profile, logo, address, country/language, document
-  categories, default requirements, notification preferences, and team
-  permissions. Use grouped settings with a clear save action and unsaved
-  change warning. Only company profile editing currently exists.
+- **Subscription and billing:** show the company plan, trial end, supplier,
+  member and storage usage, and an 80% quota warning. The approved monthly
+  plans are Starter (€39, 25 suppliers/3 members/5 GiB), Growth (€79,
+  100/10/25 GiB), and Pro (€149, 300/25/100 GiB). Owner and administrator
+  billing actions use Stripe Checkout and the billing portal when configured.
+  Explain the three-day payment grace period, cancellation at paid-period end,
+  reactivation path, and six-month data retention before suspension/deletion.
+  Do not indicate payment success until the signed webhook confirms state.
+- **Settings:** company profile editing, requirements, pending employee
+  invitations, plan usage, and a billing link currently exist. Member
+  listing/role changes/removal, document categories, notification preferences,
+  company logo/address/language, and personal security controls remain future
+  work.
 - **User profile and security:** personal details, language, password change,
   session/security options, and sign out. Clearly distinguish personal
   settings from company-wide settings. These controls are proposed.

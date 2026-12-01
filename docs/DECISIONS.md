@@ -71,8 +71,8 @@
   and reviewers, and a clearly marked no-op scanner for local development.
   PDF, JPEG and PNG are accepted, with a 15,000,000-byte limit. The no-op
   scanner is available only on the local development stack; no production
-  malware scanner is implemented. The production scanner has not yet been
-  selected.
+  malware scanner is implemented. On 2026-11-23, the user chose to keep
+  production uploads disabled until a scanner is selected.
 - Supplier links expire after seven days, can be revoked, and can be reused for
   the same request until expiry or revocation. Final-submission locking is not
   implemented. Links can be shared manually or emailed through Resend; email
@@ -84,15 +84,55 @@
   Vercel using its `x-vercel-forwarded-for` header; other production hosting
   fails closed until an appropriate trusted-proxy implementation is added. The
   intended host is not Vercel, but its platform and proxy are not yet specified.
+  On 2026-11-23, the user left hosting undecided; do not deploy or trust
+  forwarding headers until the platform and proxy are selected.
 - Supplier submissions generate a company-scoped in-app notification per
   version. Manufacturer email or push notifications are not yet implemented.
 - Each company receives a 30-day trial; existing workspaces receive a full trial
-  starting when the trial migration runs. The planned price is €30 per company
-  per month, but payment processing is deferred and access continues after
-  trial expiration. No paid subscription or payment is represented.
-- The company limits are 100 suppliers, including archived suppliers, and 10
-  members, including owners. Pending invitations are not yet implemented and
-  do not reserve seats; invitation acceptance must honor the member limit.
-- A cancelled workspace should be suspended with an owner reactivation path,
-  and deleted after six months. Cancellation, reactivation, storage cleanup,
-  and scheduled deletion are not yet implemented.
+  starting when the trial migration runs. On 2026-11-23, the user selected
+  Stripe monthly tiers: Starter €39, Growth €79, and Pro €149. The approved
+  limits are Starter 25 suppliers/3 members/5 GiB, Growth 100/10/25 GiB, and
+  Pro 300/25/100 GiB; the trial uses Growth limits. A failed payment has a
+  three-day grace period, and cancellation takes effect at the end of the paid
+  period. Trial non-conversion and post-cancellation workspaces are suspended,
+  retained six months, then deleted with private storage. Checkout, portal,
+  signed webhook handling, quotas and lifecycle code are implemented; Stripe
+  credentials, price IDs, portal configuration, and the production schedule
+  still require configuration and verification.
+- The manufacturer is the paying customer; suppliers participate for free.
+  Active suppliers, internal users, storage, automation, reporting and
+  administration are candidate pricing dimensions, not finalized entitlements.
+  The illustrative €79 average monthly revenue per paying company is a blended
+  ARPA planning assumption, not a replacement for the €39/€79/€149 tiers:
+
+  | Paying companies | Illustrative MRR |
+  | ---: | ---: |
+  | 3 | €237 |
+  | 5 | €395 |
+  | 10 | €790 |
+  | 25 | €1,975 |
+  | 50 | €3,950 |
+  | 100 | €7,900 |
+  | 200 | €15,800 |
+
+  These estimates exclude churn, discounts, VAT, payment fees and trial or
+  collection failures.
+  The tier limits and quota behavior in `docs/PRICING-PROPOSAL.md` were
+  approved on 2026-11-23 as the implementation baseline. Hosting remains
+  undecided; production uploads remain disabled until a scanner is selected.
+- Company supplier, member, and storage limits are tier-specific and include
+  archived suppliers and owners respectively. Employee invitations expire after seven days;
+  pending invitations do not reserve seats, and acceptance enforces the member
+  limit. Owners and administrators can invite admin, quality manager,
+  procurement manager, or viewer roles. There is no self-service membership
+  editing or transfer of ownership. Invitation creation has no per-user or
+  per-company send-rate limit yet. Accepted, revoked and expired invitation
+  records are not automatically purged; their retention period remains
+  undecided and must be specified before production use.
+- If a company does not start a paid plan after its 30-day trial, suspend
+  workspace access, retain its data for six months, then delete company records
+  and private storage through the scheduled lifecycle worker.
+- A cancelled workspace is suspended with an owner reactivation path after the
+  paid period and deleted after six months. The worker and billing recovery
+  route are implemented but remain inactive until provider configuration,
+  scheduling, retention communications and monitoring are verified.

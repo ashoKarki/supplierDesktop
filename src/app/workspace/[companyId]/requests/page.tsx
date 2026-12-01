@@ -59,6 +59,8 @@ const errorMessages: Record<string, string> = {
   state: "This document is not accepting a new version while a review is pending.",
   scanner: "Uploads are disabled because a scanner is not configured. Local no-op scanning is for development only.",
   storage: "Document storage is unavailable or the upload could not be completed.",
+  limit: "The company has reached its document storage limit. Existing documents remain available.",
+  suspended: "This company workspace is suspended. Manage billing to restore access.",
   review: "Review could not be completed. Refresh the page and provide a reason when rejecting.",
 };
 

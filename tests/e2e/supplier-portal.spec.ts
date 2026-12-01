@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { PDFParse } from "pdf-parse";
@@ -16,14 +16,27 @@ const statusSchema = z.object({
 let admin: SupabaseClient<Database>;
 let owner: SupabaseClient<Database>;
 let userId: string | undefined;
+let invitedUserId: string | undefined;
 let companyId: string | undefined;
 let requestId: string;
 let email: string;
 let password: string;
 let tokens: string[];
 
+async function submitReview(page: Page, button: Locator, status: Locator, expectedStatus: string) {
+  const actionPath = new URL(page.url()).pathname;
+  const responsePromise = page.waitForResponse((response) =>
+    response.request().method() === "POST" && new URL(response.url()).pathname === actionPath);
+  await button.click();
+  const response = await responsePromise;
+  expect(response.ok()).toBe(true);
+  await page.reload();
+  await expect(status).toHaveText(expectedStatus, { timeout: 15_000 });
+}
+
 test.beforeEach(async () => {
   userId = undefined;
+  invitedUserId = undefined;
   companyId = undefined;
   tokens = [];
   const raw: unknown = JSON.parse(execFileSync("./node_modules/.bin/supabase", ["status", "--output", "json"], {
@@ -73,6 +86,7 @@ test.afterEach(async () => {
     if (company.error) failures.push("delete test company");
   }
   if (userId && (await admin.auth.admin.deleteUser(userId)).error) failures.push("delete test user");
+  if (invitedUserId && (await admin.auth.admin.deleteUser(invitedUserId)).error) failures.push("delete invited test user");
   const secret = process.env.PLAYWRIGHT_RATE_SECRET;
   if (!secret) failures.push("missing test rate-limit secret");
   else {
@@ -89,6 +103,45 @@ test.afterEach(async () => {
     }
   }
   if (failures.length) throw new Error(`Portal test cleanup failed: ${failures.join(", ")}`);
+});
+
+test("mobile workspace navigation and document tables remain usable", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  for (const route of ["/", "/register"]) {
+    await page.goto(route);
+    const accessibility = await new AxeBuilder({ page }).analyze();
+    expect(accessibility.violations.filter((violation) => ["serious", "critical"].includes(violation.impact ?? ""))).toEqual([]);
+  }
+  await page.goto("/sign-in");
+  await page.getByLabel("Business email").fill(email);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL(/\/workspace/);
+  await page.goto(`/workspace/${companyId}/dashboard`);
+  const complianceChart = page.locator(".dashboard-chart").filter({ hasText: "Supplier compliance" });
+  await expect(complianceChart).toContainText("Non-compliant");
+  await expect(complianceChart).toContainText("1");
+  const documentChart = page.locator(".dashboard-chart").filter({ hasText: "Document status" });
+  await expect(documentChart).toContainText("Missing");
+  await expect(documentChart).toContainText("2");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const dashboardAccessibility = await new AxeBuilder({ page }).analyze();
+  expect(dashboardAccessibility.violations.filter((violation) => ["serious", "critical"].includes(violation.impact ?? ""))).toEqual([]);
+  await page.goto(`/workspace/${companyId}/documents`);
+  const navigation = page.getByRole("navigation", { name: "Workspace navigation" });
+  await navigation.getByRole("link", { name: "Team members" }).click();
+  await expect(page.getByRole("heading", { name: "Team members" })).toBeVisible();
+  await navigation.getByRole("link", { name: "Documents", exact: true }).click();
+  await expect(page.locator("td[data-label='Document']").first()).toBeVisible();
+  expect(await page.locator("td[data-label='Document']").first().evaluate((element) =>
+    getComputedStyle(element, "::before").content)).toBe('"Document"');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await navigation.getByRole("link", { name: "Reports", exact: true }).click();
+  await expect(page.locator("td[data-label='Supplier']").first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.goto(`/workspace/${companyId}/requests`);
+  const accessibility = await new AxeBuilder({ page }).analyze();
+  expect(accessibility.violations.filter((violation) => ["serious", "critical"].includes(violation.impact ?? ""))).toEqual([]);
 });
 
 test("mobile supplier submits, resubmits after rejection, and sees both languages", async ({ page, browser }) => {
@@ -115,7 +168,8 @@ test("mobile supplier submits, resubmits after rejection, and sees both language
     await expect(supplier.getByRole("heading", { name: "Upload your documents" })).toBeVisible();
     await expect(supplier.getByText("Submission deadline: 2030-01-20 (Europe/Vienna).")).toBeVisible();
     await supplier.getByRole("link", { name: "Deutsch" }).click();
-    await expect(supplier.getByRole("heading", { name: "Laden Sie Ihre Dokumente hoch" })).toBeVisible();
+    await expect(supplier).toHaveURL(/lang=de/, { timeout: 15_000 });
+    await expect(supplier.getByRole("heading", { name: "Laden Sie Ihre Dokumente hoch" })).toBeVisible({ timeout: 15_000 });
     await expect(supplier.getByText("Einreichungsfrist: 2030-01-20 (Europe/Vienna).")).toBeVisible();
     const germanAccessibility = await new AxeBuilder({ page: supplier }).include("main").analyze();
     expect(germanAccessibility.violations.filter((violation) => ["serious", "critical"].includes(violation.impact ?? ""))).toEqual([]);
@@ -124,10 +178,11 @@ test("mobile supplier submits, resubmits after rejection, and sees both language
       name: "Certificate A.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 disposable test"),
     });
     await germanItem.getByRole("button", { name: "Dokument einreichen" }).click();
-    await expect(germanItem.locator(".document-status")).toHaveText("Eingereicht");
-    await expect(supplier).toHaveURL(/lang=de/);
+    await expect(supplier).toHaveURL(/lang=de&uploaded=1/, { timeout: 15_000 });
+    await expect(germanItem.locator(".document-status")).toHaveText("Eingereicht", { timeout: 15_000 });
     await expect(supplier.getByRole("status")).toContainText("Das Dokument wurde zur Prüfung eingereicht");
     await supplier.getByRole("link", { name: "English" }).click();
+    await expect(supplier).toHaveURL(/lang=en/, { timeout: 15_000 });
     const englishAccessibility = await new AxeBuilder({ page: supplier }).include("main").analyze();
     expect(englishAccessibility.violations.filter((violation) => ["serious", "critical"].includes(violation.impact ?? ""))).toEqual([]);
     const englishItem = supplier.locator(".supplier-document-item").filter({ hasText: "Certificate B" });
@@ -135,21 +190,22 @@ test("mobile supplier submits, resubmits after rejection, and sees both language
       name: "Certificate B.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 disposable test"),
     });
     await englishItem.getByRole("button", { name: "Submit document" }).click();
-    await expect(englishItem.locator(".document-status")).toHaveText("Submitted");
+    await expect(supplier).toHaveURL(/lang=en&uploaded=1/, { timeout: 15_000 });
+    await expect(englishItem.locator(".document-status")).toHaveText("Submitted", { timeout: 15_000 });
     await expect(supplier.getByRole("status")).toContainText("Document submitted for review");
     await page.reload();
     await expect(page.getByRole("heading", { name: "Recent supplier submissions" })).toBeVisible();
     const first = page.locator(".document-item").filter({ hasText: "Certificate A" });
-    await first.getByRole("button", { name: "Start review" }).click();
-    await expect(first.locator(".document-status")).toHaveText("under review");
+    await submitReview(page, first.getByRole("button", { name: "Start review" }),
+      first.locator(".document-status"), "under review");
     await first.getByLabel("Review notes (required for rejection)").fill("Please provide a signature");
-    await first.getByRole("button", { name: "Reject" }).click();
-    await expect(first.locator(".document-status")).toHaveText("rejected");
+    await submitReview(page, first.getByRole("button", { name: "Reject" }),
+      first.locator(".document-status"), "rejected");
     const second = page.locator(".document-item").filter({ hasText: "Certificate B" });
-    await second.getByRole("button", { name: "Start review" }).click();
-    await expect(second.locator(".document-status")).toHaveText("under review");
-    await second.getByRole("button", { name: "Approve" }).click();
-    await expect(second.locator(".document-status")).toHaveText("approved");
+    await submitReview(page, second.getByRole("button", { name: "Start review" }),
+      second.locator(".document-status"), "under review");
+    await submitReview(page, second.getByRole("button", { name: "Approve" }),
+      second.locator(".document-status"), "approved");
     await supplier.reload();
     const rejected = supplier.locator(".supplier-document-item").filter({ hasText: "Certificate A" });
     await expect(rejected).toContainText("Please provide a signature");
@@ -157,18 +213,82 @@ test("mobile supplier submits, resubmits after rejection, and sees both language
       name: "replacement.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 replacement test"),
     });
     await rejected.getByRole("button", { name: "Submit document" }).click();
+    await expect(supplier).toHaveURL(/lang=en&uploaded=1/, { timeout: 15_000 });
     await expect(rejected.locator(".document-status")).toHaveText("Submitted", { timeout: 15_000 });
     await expect(supplier.getByRole("status")).toContainText("Document submitted for review");
     await page.reload();
-    await first.getByRole("button", { name: "Start review" }).click();
-    await expect(first.locator(".document-status")).toHaveText("under review");
-    await first.getByRole("button", { name: "Approve" }).click();
-    await expect(first.locator(".document-status")).toHaveText("approved");
-    await expect(second.locator(".document-status")).toHaveText("approved");
+    await submitReview(page, first.getByRole("button", { name: "Start review" }),
+      first.locator(".document-status"), "under review");
+    await submitReview(page, first.getByRole("button", { name: "Approve" }),
+      first.locator(".document-status"), "approved");
+    await expect(second.locator(".document-status")).toHaveText("approved", { timeout: 15_000 });
   } finally {
     await supplierContext.close();
   }
 });
+
+test("supplier upload-link responses prevent caching, indexing, and referrer leakage", async ({ page }) => {
+  const issued = await owner.rpc("create_supplier_upload_link", {
+    target_company: companyId ?? "",
+    target_request: requestId,
+  });
+  if (issued.error || !issued.data) throw new Error("Unable to create test supplier link");
+  tokens.push(issued.data);
+  const portalResponse = await page.goto(`/supplier/upload/${issued.data}`, { waitUntil: "domcontentloaded" });
+  expect(portalResponse?.headers()["cache-control"]).toContain("no-store");
+  expect(portalResponse?.headers()["referrer-policy"]).toBe("strict-origin");
+  expect(portalResponse?.headers()["x-robots-tag"]).toBe("noindex, nofollow, noarchive");
+});
+
+test("employee invitation links are not cached, indexed, or sent as referrers", async ({ page }) => {
+  const response = await page.goto(`/invitations/accept?token=${"0".repeat(64)}`);
+  expect(response?.headers()["cache-control"]).toContain("no-store");
+  expect(response?.headers()["referrer-policy"]).toBe("no-referrer");
+  expect(response?.headers()["x-robots-tag"]).toBe("noindex, nofollow, noarchive");
+  await expect(page.locator("p.form-alert[role='alert']")).toContainText("invalid, expired, revoked, or already used");
+});
+
+for (const invitedRole of ["viewer", "reviewer"] as const) {
+test(`an invited ${invitedRole} signs in and joins the invited company`, async ({ page }) => {
+  const inviteEmail = `employee-e2e-${randomUUID()}@example.test`;
+  const invitePassword = `Employee-${randomUUID()}-only`;
+  const created = await admin.auth.admin.createUser({
+    email: inviteEmail,
+    password: invitePassword,
+    email_confirm: true,
+    user_metadata: { enrollment_type: "employee", full_name: "Invited Test Employee" },
+  });
+  if (created.error || !created.data.user) throw new Error("Unable to create invited test employee");
+  invitedUserId = created.data.user.id;
+
+  const token = randomBytes(32).toString("hex");
+  const invitation = await owner.rpc("create_company_invitation", {
+    target_company: companyId ?? "",
+    invite_email: inviteEmail,
+    invite_role: invitedRole,
+    invite_token_hash: createHash("sha256").update(token).digest("hex"),
+  });
+  if (invitation.error || !invitation.data?.length) throw new Error("Unable to create employee invitation");
+
+  const invitePath = `/invitations/accept?token=${token}`;
+  await page.goto(`/sign-in?next=${encodeURIComponent(invitePath)}`);
+  await page.getByLabel("Business email").fill(inviteEmail);
+  await page.getByLabel("Password").fill(invitePassword);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(new RegExp(`/invitations/accept\\?token=${token}$`), { timeout: 15_000 });
+  await page.getByRole("button", { name: "Accept invitation" }).click();
+  await expect(page).toHaveURL(new RegExp(`/workspace/${companyId}$`));
+
+  const membership = await admin.from("company_memberships").select("role")
+    .eq("company_id", companyId ?? "").eq("user_id", invitedUserId).single();
+  expect(membership.error).toBeNull();
+  expect(membership.data?.role).toBe(invitedRole);
+  await page.goto(`/workspace/${companyId}/dashboard`);
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await page.goto(`/workspace/${companyId}/requests`);
+  await expect(page.getByRole("heading", { name: "Document requests" })).toBeVisible();
+});
+}
 
 test("invalid, expired and revoked links show the same safe message", async ({ page }) => {
   const issued = await owner.rpc("create_supplier_upload_link", { target_company: companyId ?? "", target_request: requestId });

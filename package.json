@@ -13,6 +13,7 @@
     "test:rls": "supabase test db",
     "test:e2e": "playwright test",
     "test:coverage": "vitest run tests/unit tests/integration --coverage --coverage.include='src/**/*.{ts,tsx}'",
+    "demo:seed": "node scripts/seed-demo-documents.mjs",
     "test:all": "npm run lint && npm run typecheck && npm run test:rls && npm run build && npm run test:e2e && npm run test:coverage"
   },
   "dependencies": {
@@ -25,14 +26,15 @@
     "pdfkit": "^0.21.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "stripe": "^23.2.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "^20",
     "@types/fontkit": "^2.0.9",
+    "@types/node": "^20",
     "@types/pdfkit": "^0.17.7",
     "@types/react": "^19",
     "@types/react-dom": "^19",

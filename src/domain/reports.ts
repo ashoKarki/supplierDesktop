@@ -1,33 +1,26 @@
-import { currentDocuments, type WorkspaceDocuments } from "./dashboard";
+import { currentDocuments, type Item, type WorkspaceDocuments } from "./dashboard";
 import { classifyExpiry, daysUntilDate } from "./document-expiry";
 
-type Status = "Action required" | "Expired" | "Incomplete" | "Pending review" | "Expiring" | "Complete" | "Not assessed";
-const priority: Status[] = ["Action required", "Expired", "Incomplete", "Pending review", "Expiring", "Complete"];
+type Status = "Compliant" | "Partially compliant" | "Non-compliant" | "Not assessed";
 
 export function buildReports(data: WorkspaceDocuments, now: Date, timeZone: string) {
   const documents = currentDocuments(data);
   const compliance = data.suppliers.filter((supplier) => supplier.archived_at === null).map((supplier) => {
     const items = documents.filter((document) => document.supplier.id === supplier.id);
-    const statuses: Status[] = items.map(({ item }) => {
-      if (item.status === "rejected") return "Action required";
-      if (item.status === "expired") return "Expired";
-      if (item.status === "requested") return "Incomplete";
-      if (item.status === "submitted" || item.status === "under_review") return "Pending review";
-      if (item.expires_on) {
-        const expiry = classifyExpiry(item.expires_on, now, timeZone);
-        if (expiry === "expired") return "Expired";
-        if (expiry !== "valid") return "Expiring";
-      }
-      return "Complete";
-    });
-    const status = priority.find((value) => statuses.includes(value)) ?? "Not assessed";
+    const isExpired = (item: Item) => item.status === "expired"
+      || (item.status === "approved" && item.expires_on !== null
+        && classifyExpiry(item.expires_on, now, timeZone) === "expired");
+    const status: Status = items.length === 0 ? "Not assessed"
+      : items.some(({ item }) => item.status === "requested" || item.status === "rejected" || isExpired(item)) ? "Non-compliant"
+      : items.some(({ item }) => item.status === "submitted" || item.status === "under_review") ? "Partially compliant"
+      : "Compliant";
     return {
       supplier: supplier.name,
       required: items.length,
       approved: items.filter(({ item }) => item.status === "approved"
         && (!item.expires_on || classifyExpiry(item.expires_on, now, timeZone) !== "expired")).length,
       missing: items.filter(({ item }) => item.status === "requested").length,
-      expired: statuses.filter((value) => value === "Expired").length,
+      expired: items.filter(({ item }) => isExpired(item)).length,
       status,
     };
   });

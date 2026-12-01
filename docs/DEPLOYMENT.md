@@ -23,6 +23,16 @@ include their values in logs.
 - `REMINDER_LINK_SECRET`: a separate, stable secret of at least 32 random
   characters. Rotating it invalidates deterministic tokens for reminder jobs
   currently being retried; do not rotate without first draining the queue.
+- `COMPANY_LIFECYCLE_CRON_SECRET`: at least 32 random characters; shared only
+  between Supabase Vault and the company lifecycle worker endpoint.
+- `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`: server-only Stripe API and
+  endpoint signing secrets. Use test-mode values until the complete billing
+  lifecycle has been verified in staging.
+- `STRIPE_PRICE_STARTER`, `STRIPE_PRICE_GROWTH`, and `STRIPE_PRICE_PRO`: the
+  Stripe recurring EUR monthly price IDs for the corresponding company plans.
+- `STRIPE_BILLING_PORTAL_CONFIGURATION_ID`: an explicit Stripe customer portal
+  configuration ID (`bpc_...`) that permits only the SupplierDesk plans and
+  single-company subscription behavior.
 
 The local no-op scanner is never allowed in production. Do not set
 `DOCUMENT_SCANNER=local-noop` outside local development.
@@ -108,6 +118,77 @@ The scheduler is not active merely because the migration is applied. Reminders
 must remain considered disabled until the cron job, Vault secrets, host secrets,
 Resend sender, and monitoring are configured and verified.
 
+## Billing and company lifecycle
+
+The application supports company-scoped Stripe Checkout, the Stripe billing
+portal, signed subscription webhooks, idempotent event processing, per-company
+plan quotas, and lifecycle suspension/deletion. Configure all Stripe values
+above in the host's encrypted secret store. Create one EUR monthly recurring
+price per plan. Configure the customer portal with those same prices and
+without quantity changes; the webhook derives entitlements from the
+subscription's configured price ID. Configure the Stripe webhook endpoint at
+`/api/stripe/webhook` for:
+
+- `customer.subscription.created`
+- `customer.subscription.updated`
+- `customer.subscription.deleted`
+
+Test trial conversion, subscription renewal, failed payment, grace-period
+expiry, cancellation at period end, plan changes, duplicate and out-of-order
+webhooks, checkout retries and portal return flow in Stripe test mode. The
+database gives a failed payment three days of access, honors cancellation
+through the paid period, then suspends access and retains data for six months.
+An unconverted 30-day trial follows the same six-month retention policy.
+
+The worker at `/api/cron/company-lifecycle` is protected by
+`COMPANY_LIFECYCLE_CRON_SECRET`. It suspends expired trials and payment/cancel
+states, then removes company storage objects before deleting the company
+database records after the six-month retention period. Failed object cleanup
+keeps the database records and retries after the deletion lease expires.
+
+Before enabling the lifecycle schedule:
+
+1. Apply all database migrations and verify `npm run test:rls` and
+   `npm run test:integration`.
+2. Store the exact application origin as `supplierdesk_app_url` and
+   `COMPANY_LIFECYCLE_CRON_SECRET` as `supplierdesk_lifecycle_secret` in
+   Supabase Vault. Never store either value in a migration or committed SQL.
+3. Schedule a POST every 15 minutes from Supabase Cron:
+
+   ```sql
+   select cron.schedule(
+     'supplierdesk-company-lifecycle',
+     '*/15 * * * *',
+     $job$
+       select net.http_post(
+         url := (
+           select decrypted_secret
+           from vault.decrypted_secrets
+           where name = 'supplierdesk_app_url'
+         ) || '/api/cron/company-lifecycle',
+         headers := jsonb_build_object(
+           'Content-Type', 'application/json',
+           'x-company-lifecycle-secret', (
+             select decrypted_secret
+             from vault.decrypted_secrets
+             where name = 'supplierdesk_lifecycle_secret'
+           )
+         ),
+         body := '{}'::jsonb
+       );
+     $job$
+   );
+   ```
+
+4. Verify the schedule, inspect `pg_net` results, and exercise object cleanup
+   and database deletion using synthetic records in an isolated project.
+   Monitor lifecycle failures and Stripe webhook delivery before relying on
+   automatic suspension or deletion.
+
+Do not treat billing or scheduled lifecycle controls as active until Stripe
+test-mode acceptance, production secret configuration, Vault, scheduling and
+failure monitoring have all been verified.
+
 ## Mandatory production blockers
 
 - **Malware scanning:** select, implement and test a production scanner for
@@ -124,9 +205,11 @@ Resend sender, and monitoring are configured and verified.
 - **Private storage:** keep the document bucket private and at 15,000,000 bytes
   maximum; verify service-role credentials are server-only. Configure
   independent backups and test restore and object retention.
-- **Operational lifecycle:** employee invitations and membership management,
-  payment processing, workspace cancellation/suspension, data retention and
-  coordinated database/object deletion remain unimplemented.
+- **Operational lifecycle:** employee invitations are implemented but depend
+  on verified email delivery and token-log redaction; invitation rate limiting
+  and record retention cleanup are not implemented. Membership editing and
+  removal remain unavailable. Stripe and lifecycle workers are implemented but
+  are inactive until configured, scheduled and verified as described above.
 - **Security and operations review:** complete independent security review,
   test the production proxy/log-redaction path for bearer upload links, define
   incident response, monitoring, backups, retention, support and rollback
@@ -136,3 +219,6 @@ Resend sender, and monitoring are configured and verified.
   streaming and an explicit filter workflow.
 
 Do not upload real supplier documents until these blockers are resolved.
+
+See [pilot operations](PILOT-OPERATIONS.md) for the controlled dry-run,
+onboarding, operator-check and go/no-go checklist.

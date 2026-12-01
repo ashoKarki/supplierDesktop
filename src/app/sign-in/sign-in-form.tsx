@@ -4,10 +4,11 @@ import { useActionState } from "react";
 import { Icon } from "@/components/icons";
 import { signIn } from "./actions";
 
-export function SignInForm() {
+export function SignInForm({ next }: { next?: string }) {
   const [state, action, pending] = useActionState(signIn, null);
   return (
     <form action={action} className="auth-form sign-in-form">
+      {next && <input type="hidden" name="next" value={next} />}
       <label className="field">
         <span>Business email</span>
         <input name="email" type="email" autoComplete="email" placeholder="you@company.com" required maxLength={254} />

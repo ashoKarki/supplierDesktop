@@ -3,6 +3,7 @@ export const roles = [
   "admin",
   "quality_manager",
   "procurement_manager",
+  "reviewer",
   "viewer",
 ] as const;
 
@@ -37,6 +38,7 @@ const permissions: Record<Role, readonly Action[]> = {
     "manage_requests",
     "export_data",
   ],
+  reviewer: ["view_workspace", "review_documents"],
   viewer: ["view_workspace"],
 };
 

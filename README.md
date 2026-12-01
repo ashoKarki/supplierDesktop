@@ -31,6 +31,9 @@ Use Node.js 24 and a running Docker daemon.
    `npm run test:all`. See [testing](docs/TESTING.md) for the coverage gates
    and other validation details.
 
+For fictional local demo workspaces and sign-in accounts, see
+[local demo data](docs/DEMO.md).
+
 If Node.js 24 is not your default, you can start the app with
 `npx --yes --package=node@24 -c 'npm run dev'`.
 

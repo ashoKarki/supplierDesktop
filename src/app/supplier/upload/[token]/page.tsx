@@ -72,12 +72,12 @@ export default async function SupplierUploadPage({
   return (
     <main className="supplier-upload-page" lang={locale}>
       <Link className="supplier-upload-brand" href="/">SupplierDesk</Link>
-      <nav aria-label="Language / Sprache">
+      <nav className="supplier-language" aria-label="Language / Sprache">
         <Link href={`/supplier/upload/${token}?lang=en`} prefetch={false} aria-current={locale === "en" ? "page" : undefined} lang="en">English</Link>
         {" · "}
         <Link href={`/supplier/upload/${token}?lang=de`} prefetch={false} aria-current={locale === "de" ? "page" : undefined} lang="de">Deutsch</Link>
       </nav>
-      <div className="workspace-heading">
+      <div className="supplier-upload-heading">
         <p className="eyebrow">{t("eyebrow")}</p>
         <h1>{t("title")}</h1>
         <p>{t("introduction", { company: company.data.name, supplier: supplier.data.name })}</p>

@@ -1,18 +1,20 @@
 begin;
-select plan(24);
+select plan(30);
 
 insert into auth.users (id, aud, role, email, email_confirmed_at)
 values
  ('30000000-0000-0000-0000-000000000001', 'authenticated', 'authenticated', 'version-owner@example.test', now()),
  ('30000000-0000-0000-0000-000000000002', 'authenticated', 'authenticated', 'version-viewer@example.test', now()),
- ('30000000-0000-0000-0000-000000000003', 'authenticated', 'authenticated', 'version-other@example.test', now());
+ ('30000000-0000-0000-0000-000000000003', 'authenticated', 'authenticated', 'version-other@example.test', now()),
+ ('30000000-0000-0000-0000-000000000004', 'authenticated', 'authenticated', 'version-reviewer@example.test', now());
 insert into public.companies (id, name, country, business_details)
 values ('31000000-0000-0000-0000-000000000001', 'Version A', 'AT', 'Test'),
        ('31000000-0000-0000-0000-000000000002', 'Version B', 'AT', 'Test');
 insert into public.company_memberships (company_id, user_id, role)
 values ('31000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'owner'),
        ('31000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000002', 'viewer'),
-       ('31000000-0000-0000-0000-000000000002', '30000000-0000-0000-0000-000000000003', 'owner');
+       ('31000000-0000-0000-0000-000000000002', '30000000-0000-0000-0000-000000000003', 'owner'),
+       ('31000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000004', 'reviewer');
 insert into public.suppliers (id, company_id, name)
 values ('32000000-0000-0000-0000-000000000001', '31000000-0000-0000-0000-000000000001', 'Supplier');
 insert into public.document_requirements (id, company_id, name, renewal_months)
@@ -50,9 +52,22 @@ set local role authenticated;
 select is((select status from public.document_request_items where id = '35000000-0000-0000-0000-000000000001'), 'submitted', 'upload submits item');
 select is((select count(*) from public.document_versions), 1::bigint, 'first version exists');
 select is((select count(*) from public.notifications), 0::bigint, 'employee uploads do not create supplier submission notifications');
+select set_config('request.jwt.claim.sub', '30000000-0000-0000-0000-000000000004', true);
+select is((select count(*) from public.document_versions), 1::bigint, 'reviewer can read company documents');
+select is((select count(*) from public.suppliers where company_id = '31000000-0000-0000-0000-000000000002'),
+  0::bigint, 'reviewer cannot read another company');
+select throws_ok(
+ $$select public.review_document('31000000-0000-0000-0000-000000000002','35000000-0000-0000-0000-000000000001','36000000-0000-0000-0000-000000000001','under_review',null,null)$$,
+ '42501', null, 'reviewer cannot review another company');
+select throws_ok(
+ $$insert into public.suppliers (company_id, name) values ('31000000-0000-0000-0000-000000000001', 'Unauthorized')$$,
+ '42501', null, 'reviewer cannot create suppliers');
+select throws_ok(
+ $$select * from public.create_company_invitation('31000000-0000-0000-0000-000000000001', 'new@example.test', 'viewer', repeat('a', 64))$$,
+ '42501', null, 'reviewer cannot invite employees');
 select lives_ok(
  $$select public.review_document('31000000-0000-0000-0000-000000000001','35000000-0000-0000-0000-000000000001','36000000-0000-0000-0000-000000000001','under_review',null,null)$$,
- 'owner starts review');
+ 'reviewer starts review');
 select set_config('request.jwt.claim.sub', '30000000-0000-0000-0000-000000000002', true);
 select throws_ok(
  $$select public.review_document('31000000-0000-0000-0000-000000000001','35000000-0000-0000-0000-000000000001','36000000-0000-0000-0000-000000000001','approved',null,null)$$,
@@ -65,12 +80,17 @@ select set_config('request.jwt.claim.sub', '30000000-0000-0000-0000-000000000001
 select throws_ok(
  $$select public.review_document('31000000-0000-0000-0000-000000000001','35000000-0000-0000-0000-000000000001','36000000-0000-0000-0000-000000000001','rejected','  ',null)$$,
  '22023', null, 'rejection requires a reason');
+select set_config('request.jwt.claim.sub', '30000000-0000-0000-0000-000000000004', true);
 select lives_ok(
  $$select public.review_document('31000000-0000-0000-0000-000000000001','35000000-0000-0000-0000-000000000001','36000000-0000-0000-0000-000000000001','rejected','Incomplete',null)$$,
- 'owner rejects with reason');
+ 'reviewer rejects with reason');
 select throws_ok(
  $$select public.review_document('31000000-0000-0000-0000-000000000001','35000000-0000-0000-0000-000000000001','36000000-0000-0000-0000-000000000002','under_review',null,null)$$,
  '40001', null, 'stale version cannot be reviewed');
+select set_config('request.jwt.claim.sub', '30000000-0000-0000-0000-000000000004', true);
+select throws_ok(
+ $$select public.review_document('31000000-0000-0000-0000-000000000001','35000000-0000-0000-0000-000000000001','36000000-0000-0000-0000-000000000001','approved',null,null)$$,
+ '22023', null, 'reviewer cannot bypass review state transitions');
 reset role;
 set local role service_role;
 select lives_ok(
@@ -95,6 +115,8 @@ select throws_ok(
  $$select public.record_document_upload('31000000-0000-0000-0000-000000000001','35000000-0000-0000-0000-000000000001','36000000-0000-0000-0000-000000000001','file.pdf','application/pdf',6,null,'30000000-0000-0000-0000-000000000001')$$,
  '22023', null, 'pending version cannot be replaced');
 reset role;
-select is((select count(*) from public.document_versions), 2::bigint, 'failed replacement leaves no additional version');
+select is((select count(*) from public.document_versions
+  where company_id = '31000000-0000-0000-0000-000000000001'),
+  2::bigint, 'failed replacement leaves no additional version');
 select * from finish();
 rollback;

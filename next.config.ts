@@ -6,7 +6,7 @@ const nextConfig: NextConfig = {
     "/workspace/*/reports/*": ["./node_modules/@fontsource/unifont/files/unifont-latin-400-normal.woff"],
   },
   logging: {
-    incomingRequests: { ignore: [/^\/supplier\/upload(?:\/|\?|$)/] },
+    incomingRequests: { ignore: [/^\/supplier\/upload(?:\/|\?|$)/, /^\/invitations(?:\/|\?|$)/] },
   },
   async headers() {
     return [
@@ -23,6 +23,14 @@ const nextConfig: NextConfig = {
         source: "/supplier/upload/:path*",
         headers: [
           { key: "Referrer-Policy", value: "strict-origin" },
+          { key: "Cache-Control", value: "no-store" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
+        ],
+      },
+      {
+        source: "/invitations/:path*",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
           { key: "Cache-Control", value: "no-store" },
           { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
         ],

@@ -34,6 +34,33 @@ vi.mock("@/lib/supabase/server", () => ({
         const result = typeof kind === "string" ? mocks.results[`report_${kind}`] : undefined;
         return Promise.resolve(result ?? { data: { total: 0, rows: [] }, error: null });
       }
+      if (name === "workspace_expiry_page") {
+        return Promise.resolve(mocks.results.report_expiry ?? { data: { total: 0, rows: [] }, error: null });
+      }
+      if (name === "list_company_invitations") {
+        return Promise.resolve({ data: [], error: null });
+      }
+      if (name === "list_company_members") {
+        return Promise.resolve({ data: [
+          { name: "Manufacturer Owner", role: "owner", joined_at: "2026-01-01T00:00:00Z" },
+          { name: "Quality Member", role: "quality_manager", joined_at: "2026-02-01T00:00:00Z" },
+        ], error: null });
+      }
+      if (name === "company_plan_usage") {
+        return Promise.resolve(mocks.results.company_plan_usage ?? {
+          data: [{
+            plan: "growth",
+            status: "trialing",
+            supplier_count: 2,
+            supplier_limit: 100,
+            member_count: 1,
+            member_limit: 10,
+            storage_used_bytes: 0,
+            storage_limit_bytes: 25 * 1024 ** 3,
+          }],
+          error: null,
+        });
+      }
       const tables = ["suppliers", "document_requirements", "document_requests", "document_request_items"];
       const failed = tables.map((table) => mocks.results[table]).find((result) => result?.error);
       if (failed) return Promise.resolve(failed);
@@ -102,6 +129,16 @@ beforeEach(() => {
     document_requests: { data: [], error: null },
     document_request_items: { data: [], error: null },
     company_trials: { data: { ends_at: "2027-01-01T00:00:00Z" }, error: null },
+    company_plan_usage: { data: [{
+      plan: "growth",
+      status: "trialing",
+      supplier_count: 2,
+      supplier_limit: 100,
+      member_count: 1,
+      member_limit: 10,
+      storage_used_bytes: 0,
+      storage_limit_bytes: 25 * 1024 ** 3,
+    }], error: null },
     report_compliance: {
       data: { total: 1, rows: [{ supplier: "Active supplier", required: 0, approved: 0, missing: 0, expired: 0, status: "Not assessed" }] },
       error: null,
@@ -174,6 +211,7 @@ describe("workspace pages", () => {
       page_size: 10_000,
       page_offset: 0,
     });
+
     mocks.from.mockClear();
     mocks.roleFor.mockResolvedValue("viewer");
     expect((await exportReport(request, { params })).status).toBe(404);
@@ -181,6 +219,16 @@ describe("workspace pages", () => {
     mocks.getUser.mockResolvedValue({ data: { user: null }, error: null });
     expect((await exportReport(request, { params })).status).toBe(401);
     expect((await exportReport(request, { params: Promise.resolve({ companyId, kind: "other" }) })).status).toBe(404);
+  });
+
+  it("exports the selected expiry window and rejects invalid windows", async () => {
+    const params = Promise.resolve({ companyId, kind: "expiry" });
+    const response = await exportReport(new Request("http://localhost?window=30"), { params });
+    expect(response.status).toBe(200);
+    expect(mocks.rpc).toHaveBeenCalledWith("workspace_expiry_page", {
+      target_company: companyId, expiry_window: "30", page_size: 10_000, page_offset: 0,
+    });
+    expect((await exportReport(new Request("http://localhost?window=invalid"), { params })).status).toBe(404);
   });
 
   it("rejects oversized report exports instead of returning a truncated file", async () => {
@@ -224,6 +272,17 @@ describe("workspace pages", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("renders chart counts and action totals from current workspace records", async () => {
+    mocks.results.document_requests = { data: [{ id: secondId, supplier_id: firstId, created_at: "2025-12-01T00:00:00Z", deadline: null }], error: null };
+    mocks.results.document_request_items = { data: [{ id: firstId, request_id: secondId, requirement_id: firstId, status: "requested", expires_on: null }], error: null };
+    const markup = renderToStaticMarkup(await Dashboard(props()));
+    expect(markup).toContain("Supplier compliance");
+    expect(markup).toContain("<span>Non-compliant</span><strong>1</strong>");
+    expect(markup).toContain("<span>Missing</span><strong>1</strong>");
+    expect(markup).toContain("Action centre");
+    expect(markup).toContain("Missing documents</span><span>1");
   });
 
   it("surfaces dashboard query failures", async () => {
@@ -274,16 +333,23 @@ describe("workspace pages", () => {
     expect(markup).toContain("No requirements yet");
   });
 
-  it("shows editable profile and trial details only to administrators", async () => {
+  it("shows editable profile and plan usage to workspace members", async () => {
     const ownerMarkup = renderToStaticMarkup(await CompanySettings(props({ saved: "1" })));
     expect(ownerMarkup).toContain("Company profile saved");
     expect(ownerMarkup).toContain("Save changes");
-    expect(ownerMarkup).toContain("Company trial");
-    expect(mocks.filter).toHaveBeenCalledWith("company_trials", "company_id", companyId);
+    expect(ownerMarkup).toContain("Growth plan · trialing");
+    expect(ownerMarkup).toContain("2 of 100 used");
+    expect(ownerMarkup).toContain("Send invitation");
+    expect(ownerMarkup).toContain("Quality Member");
     mocks.from.mockClear();
     mocks.roleFor.mockResolvedValue("viewer");
     const viewerMarkup = renderToStaticMarkup(await CompanySettings(props()));
     expect(viewerMarkup).not.toContain("Save changes");
+    expect(viewerMarkup).not.toContain("Send invitation");
+    expect(viewerMarkup).toContain("Team members");
+    expect(viewerMarkup).toContain("Quality Member");
+    expect(viewerMarkup).toContain("Only workspace owners and administrators can invite or revoke team members.");
+    expect(viewerMarkup).toContain("Growth plan · trialing");
     expect(viewerMarkup).toContain('disabled=""');
     expect(mocks.from).not.toHaveBeenCalledWith("company_trials");
   });

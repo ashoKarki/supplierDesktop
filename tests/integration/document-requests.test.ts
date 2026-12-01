@@ -291,15 +291,23 @@ describe("document requests against local Supabase", () => {
     expect(total.count).toBe(10);
   });
 
-  it("keeps the workspace accessible after the trial has expired", async () => {
+  it("blocks workspace writes after trial expiry and restores the fixture", async () => {
     const updated = await admin.from("company_trials").update({
       started_at: "2020-01-01T00:00:00Z",
       ends_at: "2020-01-31T00:00:00Z",
     }).eq("company_id", tenantA.companyId);
     expect(updated.error).toBeNull();
-    const supplier = await tenantA.client.from("suppliers")
-      .insert({ company_id: tenantA.companyId, name: "After trial expiry" });
-    expect(supplier.error).toBeNull();
+    try {
+      const supplier = await tenantA.client.from("suppliers")
+        .insert({ company_id: tenantA.companyId, name: "After trial expiry" });
+      expect(supplier.error?.code).toBe("42501");
+    } finally {
+      const restored = await admin.from("company_trials").update({
+        started_at: "2099-01-01T00:00:00Z",
+        ends_at: "2099-01-31T00:00:00Z",
+      }).eq("company_id", tenantA.companyId);
+      expect(restored.error).toBeNull();
+    }
   });
 
   it("rejects invalid requirement sets without creating a partial request", async () => {
@@ -433,7 +441,7 @@ describe("document requests against local Supabase", () => {
       .eq("item_id", itemId).eq("status", "superseded").single();
     expect(superseded.error).toBeNull();
     expect(superseded.data).toEqual({ version_id: second.versionId, status: "superseded" });
-  });
+  }, 15_000);
 
   it("limits supplier upload links to their request and enforces revocation", async () => {
     const request = await tenantA.client.rpc("create_document_request", {

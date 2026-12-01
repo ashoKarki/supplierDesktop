@@ -92,8 +92,8 @@ export default async function ReportsPage({
         <p>Current obligations for active suppliers, based on the latest request per requirement.</p></div></div>
       <p className="dashboard-context">
         Dates use {company.time_zone}; deadlines and expiry dates include the whole day.
-        Compliance priority: action required, expired, incomplete, pending review, expiring, complete.
-        Suppliers without current requirements are not assessed.
+        Missing, rejected or expired documents make a supplier non-compliant; pending reviews make a supplier
+        partially compliant when no such issues exist. Suppliers without current requirements are not assessed.
       </p>
       {reportKinds.map((kind) => {
         const table = tables[kind];
@@ -102,15 +102,15 @@ export default async function ReportsPage({
         return <section className="directory-card requirement-create report-section" key={kind} aria-labelledby={`${kind}-report`}>
           <div className="directory-heading"><h2 id={`${kind}-report`}>{table.title}</h2>
             {can(role, "export_data") && <div className="report-actions">
-              <Link className="button button-outline button-small" href={`/workspace/${company.id}/reports/${kind}`} prefetch={false}>Download CSV</Link>
-              <Link className="button button-outline button-small" href={`/workspace/${company.id}/reports/${kind}?format=pdf`} prefetch={false}>Download PDF</Link>
+              <a className="button button-outline button-small" href={`/workspace/${company.id}/reports/${kind}`}>Download CSV</a>
+              <a className="button button-outline button-small" href={`/workspace/${company.id}/reports/${kind}?format=pdf`}>Download PDF</a>
             </div>}
           </div>
           {table.rows.length === 0 ? <p className="dashboard-empty">No records to report.</p> :
             <div className="report-table-scroll"><table>
               <thead><tr>{table.headers.map((header) => <th scope="col" key={header}>{header}</th>)}</tr></thead>
               <tbody>{table.rows.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) =>
-                <td key={cellIndex}>{cell ?? "—"}</td>)}</tr>)}</tbody>
+                <td key={cellIndex} data-label={table.headers[cellIndex]}>{cell ?? "—"}</td>)}</tr>)}</tbody>
             </table></div>}
           {page.total > 0 && <nav className="report-pagination" aria-label={`${table.title} pages`}>
             <p>Showing {(pages[kind] - 1) * rowsPerPage + 1}-{Math.min(pages[kind] * rowsPerPage, page.total)} of {page.total}</p>
